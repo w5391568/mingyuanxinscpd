@@ -1,0 +1,1745 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>生产排单系统</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;background:#f0f2f5;color:#1a1a1a;font-size:14px;min-height:100vh}
+
+/* ===== 顶部 ===== */
+.top-bar{background:#fff;padding:14px 16px 10px;border-bottom:1px solid #eee;position:sticky;top:0;z-index:10}
+.top-bar h1{font-size:17px;font-weight:600;color:#111}
+.top-bar p{font-size:12px;color:#999;margin-top:2px}
+
+/* ===== 四栏 Tab ===== */
+.status-tabs{display:flex;background:#fff;border-bottom:1px solid #eee;overflow-x:auto;position:sticky;top:56px;z-index:9}
+.status-tabs::-webkit-scrollbar{display:none}
+.tab-btn{flex:1;min-width:80px;padding:10px 4px 9px;text-align:center;font-size:12px;font-weight:500;color:#999;border:none;background:none;cursor:pointer;position:relative;white-space:nowrap}
+.tab-btn.active{color:#1a6fd4}
+.tab-btn.active::after{content:'';position:absolute;bottom:0;left:20%;right:20%;height:2px;background:#1a6fd4;border-radius:1px}
+.tab-count{display:inline-block;background:#f0f0f0;color:#888;border-radius:10px;font-size:10px;padding:1px 6px;margin-left:3px}
+.tab-btn.active .tab-count{background:#e8f0fb;color:#1a6fd4}
+.tab-count.urgent{background:#fde8e8;color:#d32f2f}
+
+/* ===== 订单卡片列表 ===== */
+.order-list{padding:10px 12px 80px}
+.order-card{background:#fff;border-radius:12px;margin-bottom:10px;overflow:hidden;border:1px solid #eee}
+
+/* 卡片顶条色 */
+.order-card.s-pending .card-stripe{background:#ff9800}
+.order-card.s-progress .card-stripe{background:#1a6fd4}
+.order-card.s-done .card-stripe{background:#43a047}
+.order-card.s-shipped .card-stripe{background:#8e24aa}
+.card-stripe{height:3px;width:100%}
+
+/* 卡片内容 */
+.card-body{padding:12px 14px 10px}
+.card-row1{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px}
+.order-id{font-size:13px;font-weight:600;color:#111}
+.deadline-badge{font-size:11px;padding:2px 8px;border-radius:100px;background:#fff3e0;color:#e65100;font-weight:500}
+.deadline-badge.ok{background:#e8f5e9;color:#2e7d32}
+.deadline-badge.over{background:#fce4ec;color:#c62828}
+
+/* 客户信息行 */
+.customer-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.cust-avatar{width:30px;height:30px;border-radius:50%;background:#e8f0fb;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:#1a6fd4;flex-shrink:0}
+.cust-name{font-size:13px;font-weight:500;color:#333;line-height:30px}
+
+/* 物料规格区 */
+.spec-block{background:#f8f9fa;border-radius:8px;padding:8px 10px;margin-bottom:8px}
+.spec-block-title{font-size:10px;color:#999;font-weight:500;margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px}
+.spec-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.spec-item{text-align:center}
+.spec-val{font-size:12px;font-weight:600;color:#222}
+.spec-key{font-size:10px;color:#aaa;margin-top:1px}
+.spec-separator{width:1px;background:#e8e8e8;margin:2px 0}
+
+/* 物料图示 */
+.wire-visual{display:flex;align-items:center;gap:4px;padding:6px 2px 2px}
+.wire-line{height:4px;flex:1;border-radius:2px;background:linear-gradient(90deg,#b0bec5,#607d8b)}
+.wire-end-l,.wire-end-r{width:8px;height:12px;background:#455a64;border-radius:2px}
+.wire-label{font-size:9px;color:#90a4ae;margin-top:3px;text-align:center}
+.seal-visual{display:flex;align-items:center;justify-content:center;gap:3px}
+.seal-circle{width:14px;height:18px;border-radius:7px;border:2px solid #78909c;background:#eceff1}
+.seal-label{font-size:9px;color:#90a4ae}
+
+/* 底部操作行 */
+.card-footer{display:flex;justify-content:space-between;align-items:center;padding:8px 14px 10px;border-top:1px solid #f5f5f5}
+.qty-info{font-size:12px;color:#666}
+.qty-info span{font-weight:600;color:#222}
+.action-btns{display:flex;gap:6px}
+.btn{border:none;border-radius:6px;font-size:12px;font-weight:500;padding:6px 12px;cursor:pointer;font-family:inherit}
+.btn-next{background:#1a6fd4;color:#fff}
+.btn-back{background:#f5f5f5;color:#555}
+.btn-view{background:#f5f5f5;color:#1a6fd4}
+.btn-urgent{background:#fce4ec;color:#c62828}
+/* 急单卡片 */
+.order-card.urgent-card{border-color:#fce4ec}
+.order-card.urgent-card .card-stripe{background:#d32f2f !important}
+.urgent-tag{display:inline-block;background:#d32f2f;color:#fff;font-size:10px;padding:1px 6px;border-radius:100px;margin-left:6px;font-weight:500;vertical-align:middle}
+
+/* 进度条（生产中用） */
+.progress-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.progress-track{flex:1;height:5px;background:#f0f0f0;border-radius:3px;overflow:hidden}
+.progress-fill{height:100%;border-radius:3px;background:#1a6fd4;transition:width .5s}
+.progress-pct{font-size:11px;color:#1a6fd4;font-weight:600;width:30px;text-align:right}
+
+/* 空状态 */
+.empty-state{text-align:center;padding:50px 20px;color:#ccc}
+.empty-state svg{width:48px;height:48px;stroke:#ddd;margin-bottom:12px}
+.empty-state p{font-size:13px}
+
+/* FAB */
+.fab{position:fixed;bottom:24px;right:24px;width:52px;height:52px;border-radius:50%;background:#1a6fd4;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(26,111,212,.4);z-index:20}
+.fab svg{width:24px;height:24px;stroke:#fff;stroke-width:2.5}
+
+/* 模态 */
+.modal-mask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:30;display:none;align-items:flex-end;justify-content:center}
+.modal-mask.show{display:flex}
+.modal{background:#fff;width:100%;max-width:480px;border-radius:18px 18px 0 0;max-height:92vh;overflow-y:auto}
+.modal-drag{width:32px;height:4px;background:#ddd;border-radius:2px;margin:12px auto 0}
+.modal-head{padding:12px 16px 10px;border-bottom:1px solid #f0f0f0}
+.modal-head h2{font-size:15px;font-weight:600}
+.modal-body{padding:6px 0 24px}
+.form-section{padding:0 16px}
+.form-label{font-size:12px;color:#666;font-weight:500;margin-bottom:4px;margin-top:12px;display:block}
+.form-input,.form-select{width:100%;padding:9px 12px;border:1px solid #e8e8e8;border-radius:8px;font-size:13px;outline:none;background:#fafafa;font-family:inherit;color:#111}
+.form-input:focus,.form-select:focus{border-color:#1a6fd4;background:#fff}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.spec-form-block{background:#f8f9fa;border-radius:10px;padding:12px;margin-top:6px}
+.spec-form-title{font-size:11px;font-weight:600;color:#666;margin-bottom:8px}
+.submit-btn{margin:16px 16px 0;width:calc(100% - 32px);padding:13px;background:#1a6fd4;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}
+.cancel-btn{margin:8px 16px 0;width:calc(100% - 32px);padding:10px;background:#f5f5f5;color:#555;border:none;border-radius:10px;font-size:14px;cursor:pointer;font-family:inherit}
+
+/* Toast */
+.toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%) translateY(10px);background:#222;color:#fff;padding:9px 20px;border-radius:20px;font-size:12px;opacity:0;transition:all .25s;z-index:99;white-space:nowrap;pointer-events:none}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* 状态流转确认弹窗 */
+.confirm-modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40;display:none;align-items:center;justify-content:center;padding:20px}
+.confirm-modal.show{display:flex}
+.confirm-box{background:#fff;border-radius:16px;width:100%;max-width:320px;overflow:hidden}
+.confirm-box h3{font-size:15px;font-weight:600;padding:18px 18px 6px;text-align:center}
+.confirm-box p{font-size:13px;color:#666;padding:0 18px 16px;text-align:center;line-height:1.6}
+.confirm-btns{display:flex;border-top:1px solid #f0f0f0}
+.confirm-btns button{flex:1;padding:14px;border:none;font-size:14px;cursor:pointer;font-family:inherit}
+.confirm-btns .cancel{color:#666;background:#fff;border-right:1px solid #f0f0f0}
+.confirm-btns .confirm{color:#1a6fd4;background:#fff;font-weight:600}
+.confirm-btns .confirm.danger{color:#d32f2f}
+
+/* 详情页全屏 */
+.detail-page{position:fixed;inset:0;background:#f0f2f5;z-index:25;overflow-y:auto;display:none;flex-direction:column}
+.detail-page.show{display:flex}
+.detail-topbar{background:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #eee;position:sticky;top:0}
+.back-btn{width:32px;height:32px;display:flex;align-items:center;justify-content:center;border:none;background:#f5f5f5;border-radius:8px;cursor:pointer}
+.back-btn svg{width:18px;height:18px;stroke:#555;stroke-width:2.5}
+.detail-topbar h2{font-size:16px;font-weight:600;flex:1}
+
+/* 步骤条 */
+.step-track{display:flex;align-items:center;padding:16px 16px 12px;background:#fff;margin-bottom:10px}
+.step-node{display:flex;flex-direction:column;align-items:center;flex:1}
+.step-circle{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;position:relative;z-index:1}
+.step-circle.done{background:#1a6fd4;color:#fff}
+.step-circle.current{background:#fff;border:2px solid #1a6fd4;color:#1a6fd4}
+.step-circle.todo{background:#f0f0f0;color:#bbb}
+.step-label{font-size:10px;color:#aaa;margin-top:4px}
+.step-label.done,.step-label.current{color:#1a6fd4}
+.step-connector{flex:1;height:2px;background:#f0f0f0;margin-bottom:14px;position:relative}
+.step-connector.done{background:#1a6fd4}
+
+/* 信息块 */
+.info-card{background:#fff;border-radius:12px;margin:0 12px 10px;overflow:hidden}
+.info-card-title{font-size:12px;font-weight:600;color:#666;padding:10px 14px 6px;border-bottom:1px solid #f5f5f5}
+.info-row{display:flex;padding:9px 14px;border-bottom:1px solid #f8f8f8}
+.info-row:last-child{border-bottom:none}
+.info-key{width:80px;font-size:12px;color:#aaa;flex-shrink:0}
+.info-val{font-size:13px;color:#222;flex:1}
+.info-val.bold{font-weight:600}
+.info-val.blue{color:#1a6fd4;font-weight:600}
+
+/* ===== 管理页面 ===== */
+.mgmt-page{position:fixed;inset:0;background:#f0f2f5;z-index:25;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;display:none}
+.mgmt-page.show{display:block}
+.mgmt-topbar{background:#fff;padding:14px 16px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #eee;position:sticky;top:0}
+.mgmt-topbar h2{font-size:16px;font-weight:600;flex:1}
+.mgmt-topbar .badge{font-size:11px;background:#e8f0fb;color:#1a6fd4;padding:2px 8px;border-radius:100px;font-weight:500}
+.mgmt-table{background:#fff;margin:10px 12px;border-radius:12px;overflow:hidden}
+.mgmt-row{display:grid;grid-template-columns:36px 0.9fr 1fr 0.9fr 0.55fr 0.7fr 0.7fr 0.65fr;align-items:center;padding:11px 12px;border-bottom:1px solid #f5f5f5;font-size:12px;gap:4px}
+.mgmt-row:last-child{border-bottom:none}
+.mgmt-head{padding:10px 12px;background:#fafafa;font-size:11px;color:#999;font-weight:500}
+.mgmt-id{font-weight:600;color:#111;font-size:12px}
+.mgmt-cust{color:#333}
+.mgmt-type{color:#666}
+.mgmt-status{font-size:11px;font-weight:500}
+.mgmt-deadline{color:#666;font-size:11px}
+.mgmt-del{background:#fce4ec;color:#c62828;border:none;border-radius:5px;padding:4px 10px;font-size:11px;cursor:pointer;font-family:inherit;font-weight:500}
+.mgmt-edit{background:#e8f0fb;color:#1a6fd4;border:none;border-radius:5px;padding:4px 10px;font-size:11px;cursor:pointer;font-family:inherit;font-weight:500}
+.mgmt-empty{text-align:center;padding:40px 20px;color:#ccc;font-size:13px}
+
+/* 批量操作栏 */
+.batch-bar{background:#fff;margin:0 12px 10px;border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:10px;font-size:12px}
+.batch-bar .chk-all-label{display:flex;align-items:center;gap:4px;cursor:pointer;color:#666;user-select:none}
+.batch-bar .chk-all-label input{margin:0}
+.batch-bar .sel-count{color:#1a6fd4;font-weight:500}
+.batch-btn{background:#1a6fd4;color:#fff;border:none;border-radius:6px;padding:6px 14px;font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;margin-left:auto}
+.batch-btn:disabled{background:#ccc;cursor:not-allowed}
+
+/* 行复选框 */
+.mgmt-chk{display:flex;align-items:center;justify-content:center}
+.mgmt-chk input{width:16px;height:16px;cursor:pointer;accent-color:#1a6fd4}
+.top-btn{position:absolute;right:16px;top:14px;background:#f5f5f5;border:none;border-radius:8px;padding:5px 12px;font-size:12px;font-weight:500;color:#555;cursor:pointer;font-family:inherit}
+
+/* ===== 部门筛选栏 ===== */
+.dept-filter{background:#fff;padding:8px 12px;border-bottom:1px solid #eee;display:flex;align-items:flex-start;gap:8px;position:sticky;top:100px;z-index:8}
+.dept-filter-label{font-size:12px;color:#666;font-weight:500;white-space:nowrap;line-height:30px;flex-shrink:0}
+.dept-filter-list{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+.dept-filter-cb{display:flex;align-items:center;gap:3px;padding:4px 10px;border-radius:100px;font-size:11px;cursor:pointer;background:#f5f5f5;color:#666;border:1px solid transparent;transition:all .15s;user-select:none}
+.dept-filter-cb.active{background:#e8f0fb;color:#1a6fd4;border-color:#b3d4fc}
+.dept-filter-cb input{display:none}
+.dept-filter-icon{font-size:12px;line-height:1}
+.dept-filter-clear{font-size:11px;color:#999;cursor:pointer;white-space:nowrap;line-height:30px;flex-shrink:0;background:none;border:none;font-family:inherit}
+.dept-filter-clear:hover{color:#d32f2f}
+
+/* ===== 编辑部门弹窗 ===== */
+.dept-edit-modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40;display:none;align-items:center;justify-content:center;padding:20px}
+.dept-edit-modal.show{display:flex}
+.dept-edit-box{background:#fff;border-radius:16px;width:100%;max-width:360px;overflow:hidden}
+.dept-edit-box h3{font-size:15px;font-weight:600;padding:18px 18px 4px}
+.dept-edit-box .sub{font-size:12px;color:#999;padding:0 18px 12px}
+.dept-edit-list{padding:4px 18px 16px;display:flex;flex-wrap:wrap;gap:8px}
+.dept-edit-item{display:flex;align-items:center;gap:5px;padding:6px 12px;border-radius:8px;font-size:12px;cursor:pointer;background:#f5f5f5;color:#555;border:1px solid transparent;user-select:none}
+.dept-edit-item.checked{background:#e8f0fb;color:#1a6fd4;border-color:#b3d4fc}
+.dept-edit-check{font-size:14px;line-height:1}
+.dept-edit-btns{display:flex;border-top:1px solid #f0f0f0}
+.dept-edit-btns button{flex:1;padding:14px;border:none;font-size:14px;cursor:pointer;font-family:inherit}
+.dept-edit-btns .cancel{color:#666;background:#fff;border-right:1px solid #f0f0f0}
+.dept-edit-btns .confirm{color:#1a6fd4;background:#fff;font-weight:600}
+
+/* 卡片底部部门可点 */
+.dept-editable{cursor:pointer;color:#1a6fd4;font-weight:500;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
+.dept-editable:hover{color:#0d5bb8}
+
+/* ===== 同步/导出导入按钮区 ===== */
+.sync-bar{background:#fff;margin:10px 12px;border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sync-bar .sync-label{font-size:12px;color:#666;font-weight:500}
+.sync-bar .sync-time{font-size:11px;color:#999}
+.sync-btn{background:#1a6fd4;color:#fff;border:none;border-radius:6px;padding:7px 14px;font-size:12px;font-weight:500;cursor:pointer;font-family:inherit}
+.sync-btn.secondary{background:#f5f5f5;color:#555}
+.sync-btn.green{background:#43a047}
+.sync-btn.orange{background:#ff9800}
+.sync-btn:hover{opacity:.9}
+
+/* 导入结果弹窗 */
+.import-result{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:40;display:none;align-items:center;justify-content:center;padding:20px}
+.import-result.show{display:flex}
+.import-box{background:#fff;border-radius:16px;width:100%;max-width:360px;overflow:hidden}
+.import-box h3{font-size:15px;font-weight:600;padding:18px 18px 4px}
+.import-box .stats{padding:6px 18px 16px;font-size:13px;color:#333;line-height:1.8}
+.import-box .stats .added{color:#43a047;font-weight:600}
+.import-box .stats .updated{color:#ff9800;font-weight:600}
+.import-box .stats .skipped{color:#999}
+.import-box .import-btns{display:flex;border-top:1px solid #f0f0f0}
+.import-box .import-btns button{flex:1;padding:14px;border:none;font-size:14px;cursor:pointer;font-family:inherit}
+.import-box .import-btns .confirm{color:#1a6fd4;background:#fff;font-weight:600}
+.import-box .import-btns .cancel{color:#666;background:#fff;border-right:1px solid #f0f0f0}
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start">
+    <div>
+      <h1>生产排单</h1>
+      <p id="top-subtitle">2026年6月1日 · 共 7 个订单</p>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px">
+      <span id="sync-dot" style="width:7px;height:7px;border-radius:50%;background:#999;flex-shrink:0" title="同步状态"></span>
+      <button class="top-btn" onclick="openManagement()">管理</button>
+    </div>
+  </div>
+</div>
+
+<!-- 四个Tab -->
+<div class="status-tabs">
+  <button class="tab-btn active" id="tab-pending" onclick="switchTab('pending')">
+    待生产<span class="tab-count urgent" id="cnt-pending">0</span>
+  </button>
+  <button class="tab-btn" id="tab-progress" onclick="switchTab('progress')">
+    生产中<span class="tab-count" id="cnt-progress">0</span>
+  </button>
+  <button class="tab-btn" id="tab-done" onclick="switchTab('done')">
+    已完成<span class="tab-count" id="cnt-done">0</span>
+  </button>
+  <button class="tab-btn" id="tab-shipped" onclick="switchTab('shipped')">
+    待发货<span class="tab-count" id="cnt-shipped">0</span>
+  </button>
+</div>
+
+<!-- 部门筛选栏 -->
+<div class="dept-filter" id="dept-filter">
+  <div class="dept-filter-label">部门：</div>
+  <div class="dept-filter-list" id="dept-filter-list"></div>
+  <button class="dept-filter-clear" id="dept-filter-clear" onclick="clearDeptFilter()" style="display:none">清除</button>
+</div>
+
+<!-- 订单列表 -->
+<div class="order-list" id="order-list"></div>
+
+<!-- FAB 新建 -->
+<button class="fab" onclick="openNewModal()">
+  <svg viewBox="0 0 24 24" fill="none"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+</button>
+
+<!-- 新建订单弹窗 -->
+<div class="modal-mask" id="new-modal" onclick="closeIfMask(event,'new-modal')">
+  <div class="modal">
+    <div class="modal-drag"></div>
+    <div class="modal-head">
+      <h2>新建生产订单</h2>
+    </div>
+    <div class="modal-body">
+      <div class="form-section">
+        <label class="form-label">客户名称 *</label>
+        <input class="form-input" id="n-cust" placeholder="输入客户名称" list="cust-list">
+        <datalist id="cust-list">
+          <option value="上海博的自动化设备有限公司"><option value="东莞中厚智能机械有限公司">
+          <option value="东莞市瑞领自动化设备有限公司"><option value="乐清市刘工机械有限公司">
+          <option value="南京鼎典科技有限公司"><option value="大森林智能科技（广东）有限公司">
+          <option value="天津亚泰精工科技有限公司"><option value="天津汇润机电设备有限公司">
+          <option value="安徽八工九工自动化"><option value="征航智能科技有限公司">
+          <option value="无锡百特铭科电子设备有限公司（孙亚飞）"><option value="沈阳长足电气系统有限公司">
+          <option value="深圳市德盛和电子有限公司"><option value="深圳市日精机电有限公司">
+          <option value="深圳市明源鑫机械有限公司（德同兴）"><option value="深圳华科力达科技有限公司">
+          <option value="红威自动化科技有限公司"><option value="苏州乐斯尼新能源设备有限公司">
+          <option value="诺迅（江苏）线缆科技有限公司"><option value="重庆众鑫汇自动化设备有限公司">
+          <option value="青岛友进电子有限公司">
+        </datalist>
+
+        <label class="form-label">产品名称 *</label>
+        <div style="display:flex;gap:6px;margin-bottom:6px">
+          <input class="form-input" id="n-prod-new" placeholder="输入产品名称" style="flex:1">
+          <button class="btn btn-next" onclick="addProduct()" style="white-space:nowrap">+ 添加</button>
+        </div>
+        <div id="prod-checkboxes" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+
+        <label class="form-label" style="margin-top:8px">产品类型</label>
+        <div style="display:flex;gap:20px;font-size:12px;padding:4px 0">
+          <label style="cursor:pointer"><input type="radio" name="n-type-radio" value="seal" checked onchange="toggleSpecForm()"> 防水栓</label>
+          <label style="cursor:pointer"><input type="radio" name="n-type-radio" value="wire" onchange="toggleSpecForm()"> 线材</label>
+          <label style="cursor:pointer"><input type="radio" name="n-type-radio" value="both" onchange="toggleSpecForm()"> 两者都有</label>
+        </div>
+
+        <div class="form-row" style="margin-top:12px">
+          <div>
+            <label class="form-label" style="margin-top:0">数量 *</label>
+            <input class="form-input" id="n-qty" type="number" placeholder="件 / 套">
+          </div>
+          <div>
+            <label class="form-label" style="margin-top:0">交货日期</label>
+            <input class="form-input" id="n-deadline" type="date">
+          </div>
+        </div>
+
+        <label class="form-label">负责部门</label>
+        <div style="display:flex;gap:6px;margin-bottom:6px">
+          <input class="form-input" id="n-dept-new" placeholder="输入新部门名称" style="flex:1">
+          <button class="btn btn-next" onclick="addDept()" style="white-space:nowrap">+ 添加</button>
+        </div>
+        <div id="dept-checkboxes" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+
+        <!-- 线材规格 -->
+        <div id="wire-form" style="display:none">
+          <div class="spec-form-block">
+            <div class="spec-form-title">线材规格</div>
+            <div class="form-row">
+              <div>
+                <label class="form-label" style="margin-top:0">线径</label>
+                <select class="form-select" id="n-wd">
+                  <option>0.35mm²</option><option>0.5mm²</option><option>0.75mm²</option>
+                  <option>1.0mm²</option><option>1.5mm²</option><option>2.0mm²</option><option>2.5mm²</option>
+                </select>
+              </div>
+              <div>
+                <label class="form-label" style="margin-top:0">外径</label>
+                <select class="form-select" id="n-wo">
+                  <option>Ø1.35</option><option>Ø1.5</option><option>Ø1.8</option>
+                  <option>Ø2.0</option><option>Ø2.3</option><option>Ø2.5</option><option>Ø2.8</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <div>
+                <label class="form-label">裁线长度</label>
+                <input class="form-input" id="n-wl" placeholder="如 350mm">
+              </div>
+              <div>
+                <label class="form-label">标准</label>
+                <select class="form-select" id="n-ws">
+                  <option>GB</option><option>AWG</option><option>JIS</option><option>EN</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 防水栓规格 -->
+        <div id="seal-form" style="display:none">
+          <div class="spec-form-block">
+            <div class="spec-form-title">防水栓规格</div>
+            <textarea class="form-input" id="n-seal" rows="2" placeholder="填写防水栓型号、材质、尺寸等信息..." style="resize:none"></textarea>
+          </div>
+        </div>
+
+        <label class="form-label">备注</label>
+        <textarea class="form-input" id="n-remark" rows="2" placeholder="特殊工艺要求、注意事项..." style="resize:none"></textarea>
+      </div>
+
+      <button class="submit-btn" onclick="submitOrder()">提交订单</button>
+      <button class="cancel-btn" onclick="closeModal('new-modal')">取消</button>
+    </div>
+  </div>
+</div>
+
+<!-- 状态流转确认弹窗 -->
+<div class="confirm-modal" id="confirm-modal">
+  <div class="confirm-box">
+    <h3 id="confirm-title">确认操作</h3>
+    <p id="confirm-msg">确认将此订单推进到下一状态？</p>
+    <div class="confirm-btns">
+      <button class="cancel" onclick="closeConfirm()">取消</button>
+      <button class="confirm" id="confirm-ok" onclick="doConfirm()">确认</button>
+    </div>
+  </div>
+</div>
+
+<!-- 订单详情页 -->
+<div class="detail-page" id="detail-page">
+  <div class="detail-topbar">
+    <button class="back-btn" onclick="closeDetail()">
+      <svg viewBox="0 0 24 24" fill="none"><polyline points="15 18 9 12 15 6"/></svg>
+    </button>
+    <h2 id="detail-id">订单详情</h2>
+    <span id="detail-status-tag" style="font-size:12px;padding:3px 10px;border-radius:100px;background:#e8f0fb;color:#1a6fd4;font-weight:500"></span>
+  </div>
+
+  <!-- 步骤条 -->
+  <div class="step-track" id="step-track"></div>
+
+  <!-- 客户信息 -->
+  <div class="info-card">
+    <div class="info-card-title">客户信息</div>
+    <div class="info-row"><div class="info-key">客户</div><div class="info-val bold" id="d-cust"></div></div>
+    <div class="info-row"><div class="info-key">交货日期</div><div class="info-val blue" id="d-deadline"></div></div>
+    <div class="info-row"><div class="info-key">负责部门</div><div class="info-val" id="d-dept"></div></div>
+    <div class="info-row"><div class="info-key">数量</div><div class="info-val bold" id="d-qty"></div></div>
+  </div>
+
+  <!-- 物料规格 -->
+  <div class="info-card" id="d-wire-card" style="display:none">
+    <div class="info-card-title">线材规格</div>
+    <div class="info-row"><div class="info-key">线径</div><div class="info-val" id="d-wire-dia"></div></div>
+    <div class="info-row"><div class="info-key">外径</div><div class="info-val" id="d-wire-outer"></div></div>
+    <div class="info-row"><div class="info-key">裁线长度</div><div class="info-val" id="d-wire-len"></div></div>
+    <div class="info-row"><div class="info-key">标准</div><div class="info-val" id="d-wire-std"></div></div>
+  </div>
+
+  <div class="info-card" id="d-seal-card" style="display:none">
+    <div class="info-card-title">防水栓规格</div>
+    <div class="info-row"><div class="info-val" id="d-seal-note" style="line-height:1.7;color:#444"></div></div>
+  </div>
+
+  <!-- 备注 -->
+  <div class="info-card">
+    <div class="info-card-title">备注</div>
+    <div class="info-row"><div class="info-val" id="d-remark" style="width:100%;line-height:1.7;color:#444"></div></div>
+  </div>
+
+  <!-- 操作按钮 -->
+  <div id="d-action-area" style="padding:12px 12px 32px;display:flex;gap:8px;flex-wrap:wrap"></div>
+</div>
+
+<!-- 管理页面 -->
+<div class="mgmt-page" id="mgmt-page">
+  <div class="mgmt-topbar">
+    <button class="back-btn" onclick="closeManagement()">
+      <svg viewBox="0 0 24 24" fill="none"><polyline points="15 18 9 12 15 6"/></svg>
+    </button>
+    <h2>订单管理</h2>
+    <span class="badge" id="mgmt-total">共 0 条</span>
+  </div>
+  <div class="sync-bar">
+    <span class="sync-label">实时同步：</span>
+    <span class="sync-time" id="sync-status">连接中…</span>
+    <span style="flex:1"></span>
+    <button class="sync-btn secondary" onclick="exportAllData()">备份导出</button>
+    <button class="sync-btn secondary" onclick="document.getElementById('import-file').click()">恢复导入</button>
+    <button class="sync-btn green" onclick="document.getElementById('excel-file').click()">📊 Excel导入</button>
+    <input type="file" id="import-file" accept=".json" style="display:none" onchange="importAllData(event)">
+    <input type="file" id="excel-file" accept=".xlsx,.xls" style="display:none" onchange="handleExcelImport(event)">
+  </div>
+  <div class="batch-bar" id="batch-bar">
+    <label class="chk-all-label" onclick="toggleSelectAll()">
+      <input type="checkbox" id="chk-all">
+      <span>全选</span>
+    </label>
+    <span class="sel-count" id="sel-count" style="display:none">已选 0 条</span>
+    <button class="batch-btn" id="batch-assign-btn" disabled onclick="batchAssignDept()">批量分配部门</button>
+  </div>
+  <div class="mgmt-table">
+    <div class="mgmt-row mgmt-head">
+      <div class="mgmt-chk"></div>
+      <div>订单号</div><div>客户</div><div>产品</div><div>状态</div><div>交期</div><div>部门</div><div></div>
+    </div>
+    <div id="mgmt-body"></div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!-- 编辑部门弹窗 -->
+<div class="dept-edit-modal" id="dept-edit-modal" onclick="closeIfMask(event,'dept-edit-modal')">
+  <div class="dept-edit-box">
+    <h3>修改订单部门</h3>
+    <div class="sub" id="dept-edit-id">订单：—</div>
+    <div class="dept-edit-list" id="dept-edit-list"></div>
+    <div class="dept-edit-btns">
+      <button class="cancel" onclick="closeModal('dept-edit-modal')">取消</button>
+      <button class="confirm" onclick="saveDeptEdit()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 导入结果弹窗 -->
+<div class="import-result" id="import-result-modal" onclick="closeIfMask(event,'import-result-modal')">
+  <div class="import-box">
+    <h3 id="import-title">导入结果</h3>
+    <div class="stats" id="import-stats"></div>
+    <div class="import-btns">
+      <button class="cancel" onclick="cancelImportBtn()">关闭</button>
+      <button class="confirm" onclick="applyImportBtn()">确认导入</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const STATUSES = ['pending','progress','done','shipped'];
+const STATUS_LABELS = {pending:'待生产',progress:'生产中',done:'已完成',shipped:'待发货'};
+const STATUS_NEXT = {pending:{action:'开始生产',nextStatus:'progress',color:'btn-next'},progress:{action:'标记完成',nextStatus:'done',color:'btn-next'},done:{action:'确认发货',nextStatus:'shipped',color:'btn-next'}};
+const STATUS_PREV = {progress:{action:'退回待生产',prevStatus:'pending'},done:{action:'退回生产中',prevStatus:'progress'},shipped:{action:'退回已完成',prevStatus:'done'}};
+const TYPE_LABELS = {wire:'线材加工',seal:'防水栓',both:'线材+防水栓'};
+
+let DEFAULT_ORDERS = [
+  {id:"MYX-8001",customer:"深圳市德盛和电子有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"KS-SS03 全自动双打双穿防水栓机（蓝色）",remark:"5月未出货"},
+  {id:"MYX-8002",customer:"深圳市德盛和电子有限公司",type:"seal",qty:1,unit:"套",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"KS-SS03 导轨（黄色）",remark:"5月未出货"},
+  {id:"MYX-8003",customer:"天津汇润机电设备有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400B Fakre 线束重装改短（更换）补差价",remark:"5月未出货"},
+  {id:"MYX-8004",customer:"诺迅（江苏）线缆科技有限公司",type:"seal",qty:2,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-861 单穿剥打机(黄色）",remark:"5月未出货"},
+  {id:"MYX-8005",customer:"诺迅（江苏）线缆科技有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-661 盲堵机（白色）",remark:"5月未出货"},
+  {id:"MYX-8006",customer:"深圳市日精机电有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-861 单穿防水栓剥皮打端机",remark:"5月未出货"},
+  {id:"MYX-8007",customer:"深圳华科力达科技有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400B 半自动防水栓穿线机",remark:"5月未出货"},
+  {id:"MYX-8008",customer:"东莞市瑞领自动化设备有限公司",type:"seal",qty:1,unit:"套",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400Z 导轨（蓝色）",remark:"5月未出货"},
+  {id:"MYX-8009",customer:"东莞市瑞领自动化设备有限公司",type:"seal",qty:1,unit:"套",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400Z 导轨（黄色）",remark:"5月未出货"},
+  {id:"MYX-8010",customer:"安徽八工九工自动化",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400B 半自动防水栓穿线机（灰色）",remark:"5月未出货"},
+  {id:"MYX-8011",customer:"安徽八工九工自动化",type:"seal",qty:4,unit:"PCS",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400 B018024扩张器",remark:"5月未出货"},
+  {id:"MYX-8012",customer:"青岛友进电子有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-861 双穿剥打机(灰色）",remark:"5月未出货"},
+  {id:"MYX-8013",customer:"天津汇润机电设备有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-3050 防水栓馈料器（黑色）",remark:"5月未出货"},
+  {id:"MYX-8014",customer:"天津汇润机电设备有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-3050 防水栓馈料器（黑色）",remark:"5月未出货"},
+  {id:"MYX-8015",customer:"天津汇润机电设备有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-3050 防水栓馈料器（红色）",remark:"5月未出货"},
+  {id:"MYX-8016",customer:"乐清市刘工机械有限公司",type:"seal",qty:1,unit:"套",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-968 吸料式大配套（黄色）",remark:"5月未出货"},
+  {id:"MYX-8017",customer:"乐清市刘工机械有限公司",type:"seal",qty:1,unit:"套",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400Z 导轨（黄色）",remark:"5月未出货"},
+  {id:"MYX-8018",customer:"征航智能科技有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400Z 防水栓工作站（黄色）3种线共用",remark:"5月未出货"},
+  {id:"MYX-8019",customer:"重庆众鑫汇自动化设备有限公司",type:"seal",qty:1,unit:"套",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-968 吸料式大配套（橙色）",remark:"5月未出货"},
+  {id:"MYX-8020",customer:"重庆众鑫汇自动化设备有限公司",type:"seal",qty:1,unit:"套",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-968 吸料式大配套（灰色）",remark:"5月未出货"},
+  {id:"MYX-8021",customer:"苏州乐斯尼新能源设备有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400Z 防水栓工作站（灰色）",remark:"5月未出货"},
+  {id:"MYX-8022",customer:"南京鼎典科技有限公司",type:"seal",qty:4,unit:"套",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400B 导轨（橙色，灰色，灰色，蓝色）",remark:"5月未出货"},
+  {id:"MYX-8023",customer:"沈阳长足电气系统有限公司",type:"seal",qty:2,unit:"套",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400B 导轨",remark:"5月未出货"},
+  {id:"MYX-8024",customer:"红威自动化科技有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400Z 防水栓工作站（绿色）",remark:"5月未出货"},
+  {id:"MYX-8025",customer:"红威自动化科技有限公司",type:"seal",qty:3,unit:"套",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400Z 导轨（黄色、红色、橙色）",remark:"5月未出货"},
+  {id:"MYX-8026",customer:"天津亚泰精工科技有限公司",type:"seal",qty:2,unit:"套",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400Z 导轨（绿色、红色）",remark:"5月未出货"},
+  {id:"MYX-8027",customer:"上海博的自动化设备有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400B Fakre 线防水栓穿线机",remark:"5月未出货"},
+  {id:"MYX-8028",customer:"上海博的自动化设备有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-300-100 多孔橡胶套穿线机",remark:"5月未出货"},
+  {id:"MYX-8029",customer:"无锡百特铭科电子设备有限公司（孙亚飞）",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400Z 防水栓工作站（红色）单头沾锡机",remark:"5月未出货"},
+  {id:"MYX-8030",customer:"深圳华科力达科技有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400B 半自动防水栓穿线机(白色）",remark:"5月未出货"},
+  {id:"MYX-8031",customer:"东莞市瑞领自动化设备有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400B 半自动防水栓穿线机(硬栓）",remark:"5月未出货"},
+  {id:"MYX-8032",customer:"深圳市明源鑫机械有限公司（德同兴）",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400Z 防水栓工作站（红色）",remark:"5月未出货"},
+  {id:"MYX-8033",customer:"深圳市明源鑫机械有限公司（德同兴）",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-400Z 防水栓工作站（珠红）",remark:"5月未出货"},
+  {id:"MYX-8034",customer:"大森林智能科技（广东）有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-968 单穿吸料式防水栓工作站",remark:"5月未出货"},
+  {id:"MYX-8035",customer:"东莞中厚智能机械有限公司",type:"seal",qty:1,unit:"台",status:"pending",deadline:"",created:"2026-06-01",dept:"",progress:0,urgent:false,wire:null,seal:"MYX-8002 双穿防水栓工作站（分离式、吸料式）灰色",remark:"5月未出货"},
+];
+
+// ===== Supabase 实时同步引擎 =====
+const SUPABASE_URL = 'https://ypgajgcimefktqxvepfd.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_z_Kh7WpskIMUkfZQTbhMSQ_NDE_lAr8';
+let sb = null;
+let ORDERS = [];
+let _realtimeChannel = null;
+
+function initSupabase() {
+  sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+}
+
+// DB记录 → 订单对象
+function mapFromDB(row) {
+  return {
+    id: row.id, customer: row.customer || '', type: row.type || 'seal',
+    qty: row.qty || 1, unit: row.unit || '台', status: row.status || 'pending',
+    deadline: row.deadline || '', created: row.created || '2026-06-01',
+    dept: row.dept || '', progress: row.progress || 0, urgent: row.urgent || false,
+    wire: row.wire_data || null, seal: row.seal || '', remark: row.remark || ''
+  };
+}
+
+// 订单对象 → DB记录
+function mapToDB(o) {
+  return {
+    id: o.id, customer: o.customer, type: o.type, qty: o.qty, unit: o.unit,
+    status: o.status, deadline: o.deadline, created: o.created, dept: o.dept,
+    progress: o.progress, urgent: o.urgent, wire_data: o.wire, seal: o.seal,
+    remark: o.remark, updated_at: new Date().toISOString()
+  };
+}
+
+// 从 Supabase 加载全量数据
+async function fetchAllData() {
+  try {
+    const { data: rows, error } = await sb.from('orders').select('*').order('id');
+    if (error) throw error;
+    ORDERS = (rows || []).map(mapFromDB);
+    try { localStorage.setItem('ps_orders', JSON.stringify(ORDERS)); } catch(e) {}
+
+    const { data: deptRows } = await sb.from('depts').select('*');
+    if (deptRows && deptRows.length > 0) DEPT_LIST = deptRows.map(r => r.name);
+    try { localStorage.setItem('ps_depts', JSON.stringify(DEPT_LIST)); } catch(e) {}
+
+    const { data: prodRows } = await sb.from('products').select('*');
+    if (prodRows && prodRows.length > 0) PRODUCT_LIST = prodRows.map(r => r.name);
+    try { localStorage.setItem('ps_prods', JSON.stringify(PRODUCT_LIST)); } catch(e) {}
+
+    updateSyncIndicator('ok');
+  } catch(e) {
+    console.warn('Supabase 连接失败，使用本地缓存');
+    fallbackLocal();
+    updateSyncIndicator('off');
+  }
+}
+
+// 同步单个订单（upsert）
+async function syncOrder(order) {
+  if (!sb) return;
+  try {
+    await sb.from('orders').upsert(mapToDB(order), { onConflict: 'id' });
+    try { localStorage.setItem('ps_orders', JSON.stringify(ORDERS)); } catch(e) {}
+  } catch(e) { console.warn('同步订单失败'); }
+}
+
+// 同步删除
+async function syncDelete(id) {
+  if (!sb) return;
+  try {
+    await sb.from('orders').delete().eq('id', id);
+    try { localStorage.setItem('ps_orders', JSON.stringify(ORDERS)); } catch(e) {}
+  } catch(e) { console.warn('同步删除失败'); }
+}
+
+// 同步部门列表
+async function syncDeptList() {
+  if (!sb) return;
+  try {
+    await sb.from('depts').delete().neq('name', '');
+    if (DEPT_LIST.length > 0) {
+      await sb.from('depts').upsert(DEPT_LIST.map(d => ({ name: d })), { onConflict: 'name' });
+    }
+    try { localStorage.setItem('ps_depts', JSON.stringify(DEPT_LIST)); } catch(e) {}
+  } catch(e) { console.warn('同步部门失败'); }
+}
+
+// 同步产品列表
+async function syncProdList() {
+  if (!sb) return;
+  try {
+    await sb.from('products').delete().neq('name', '');
+    if (PRODUCT_LIST.length > 0) {
+      await sb.from('products').upsert(PRODUCT_LIST.map(p => ({ name: p })), { onConflict: 'name' });
+    }
+    try { localStorage.setItem('ps_prods', JSON.stringify(PRODUCT_LIST)); } catch(e) {}
+  } catch(e) { console.warn('同步产品失败'); }
+}
+
+// 同步设置（部门+产品）
+function syncSettings() {
+  syncDeptList();
+  syncProdList();
+}
+
+// 启动 Supabase Realtime 订阅
+function startRealtime() {
+  if (!sb) return;
+  _realtimeChannel = sb.channel('live-sync')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, handleOrderChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'depts' }, handleSettingsChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, handleSettingsChange)
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') updateSyncIndicator('ok');
+      else if (status === 'CHANNEL_ERROR') updateSyncIndicator('off');
+    });
+}
+
+function handleOrderChange(payload) {
+  const { eventType, new: row, old: oldRow } = payload;
+  if (eventType === 'INSERT') {
+    const o = mapFromDB(row);
+    const idx = ORDERS.findIndex(x => x.id === o.id);
+    if (idx >= 0) ORDERS[idx] = o; else ORDERS.push(o);
+  } else if (eventType === 'UPDATE') {
+    const o = mapFromDB(row);
+    const idx = ORDERS.findIndex(x => x.id === o.id);
+    if (idx >= 0) ORDERS[idx] = o;
+  } else if (eventType === 'DELETE') {
+    ORDERS = ORDERS.filter(x => x.id !== oldRow.id);
+  }
+  refreshAll();
+  updateSyncIndicator('sync');
+  setTimeout(() => updateSyncIndicator('ok'), 1500);
+}
+
+function handleSettingsChange() {
+  fetchAllData().then(refreshAll);
+}
+
+function refreshAll() {
+  renderList();
+  renderDeptCheckboxes();
+  renderProdCheckboxes();
+  updateCounts();
+  if (document.getElementById('mgmt-page').classList.contains('show')) renderManagement();
+}
+
+// 同步状态指示（主页小圆点 + 管理页文字）
+function updateSyncIndicator(state) {
+  const el = document.getElementById('sync-status');
+  if (el) {
+    if (state === 'ok') el.innerHTML = '<span style="color:#43a047">已同步（Supabase 实时）</span>';
+    else if (state === 'sync') el.innerHTML = '<span style="color:#ff9800">同步中…</span>';
+    else el.innerHTML = '<span style="color:#999">离线（本地缓存）</span>';
+  }
+  const dot = document.getElementById('sync-dot');
+  if (dot) {
+    if (state === 'ok') { dot.style.background = '#43a047'; dot.title = '已同步 · Supabase 实时'; }
+    else if (state === 'sync') { dot.style.background = '#ff9800'; dot.title = '同步中…'; }
+    else { dot.style.background = '#999'; dot.title = '离线（使用本地数据）'; }
+  }
+}
+
+// ===== 离线回退 =====
+function fallbackLocal() {
+  try {
+    const raw = localStorage.getItem('ps_orders');
+    if (raw) ORDERS = JSON.parse(raw);
+    else ORDERS = JSON.parse(JSON.stringify(DEFAULT_ORDERS));
+  } catch(e) { ORDERS = JSON.parse(JSON.stringify(DEFAULT_ORDERS)); }
+}
+
+function saveOrders() {
+  try { localStorage.setItem('ps_orders', JSON.stringify(ORDERS)); } catch(e) {}
+}
+
+function saveDeptList() {
+  try { localStorage.setItem('ps_depts', JSON.stringify(DEPT_LIST)); } catch(e) {}
+}
+
+function saveProdList() {
+  try { localStorage.setItem('ps_prods', JSON.stringify(PRODUCT_LIST)); } catch(e) {}
+}
+
+function loadDeptList() {
+  try {
+    const raw = localStorage.getItem('ps_depts');
+    if (raw) return JSON.parse(raw);
+  } catch(e) {}
+  return ['968部门','剥打穿部门','400部门','导轨部门','盲栓部门'];
+}
+
+function loadProdList() {
+  try {
+    const raw = localStorage.getItem('ps_prods');
+    if (raw) return JSON.parse(raw);
+  } catch(e) {}
+  return ['半自动防水栓穿线机','防水栓工作站','导轨','吸料式大配套','单穿剥打机','双穿剥打机','盲堵机','防水栓馈料器','多孔橡胶套穿线机','单穿防水栓剥皮打端机','扩张器'];
+}
+
+let currentTab = 'pending';
+let confirmCallback = null;
+let currentDetailId = null;
+let currentDeptFilters = new Set();
+let deptEditOrderId = null;
+let selectedOrders = new Set();
+let batchMode = false;
+
+// ===== 核心渲染 =====
+function getDaysLeft(deadline) {
+  if(!deadline) return 999;
+  const d = new Date(deadline);
+  const now = new Date('2026-06-01');
+  return Math.ceil((d - now) / 86400000);
+}
+
+function deadlineBadge(deadline, status) {
+  if(status==='shipped'||status==='done') return `<span class="deadline-badge ok">已完成</span>`;
+  if(!deadline) return `<span class="deadline-badge" style="background:#f5f5f5;color:#999">待定交期</span>`;
+  const d = getDaysLeft(deadline);
+  if(d<0) return `<span class="deadline-badge over">逾期${-d}天</span>`;
+  if(d===0) return `<span class="deadline-badge over">今天到期</span>`;
+  if(d<=2) return `<span class="deadline-badge">${d}天到期</span>`;
+  return `<span class="deadline-badge ok">${deadline}</span>`;
+}
+
+function wireVisual(w) {
+  if(!w) return '';
+  return `<div class="wire-visual">
+    <div class="wire-end-l"></div>
+    <div style="flex:1;position:relative">
+      <div class="wire-line"></div>
+    </div>
+    <div class="wire-end-r"></div>
+  </div>
+  <div style="display:flex;justify-content:space-between;padding:0 2px">
+    <div class="wire-label">${w.dia}</div>
+    <div class="wire-label">${w.len}</div>
+    <div class="wire-label">${w.outer}</div>
+  </div>`;
+}
+
+function sealVisual(s) {
+  if(!s) return '';
+  return `<div style="margin-top:4px;font-size:11px;color:#555;line-height:1.5">${s}</div>`;
+}
+
+function renderCard(o) {
+  const typeLabel = TYPE_LABELS[o.type]||o.type;
+  const nameShort = o.customer.length>8?o.customer.slice(0,8)+'…':o.customer;
+  const initials = o.customer.slice(0,2);
+  const dLeft = getDaysLeft(o.deadline);
+
+  let specHTML = '';
+  if(o.wire||o.seal) {
+    specHTML = `<div class="spec-block">
+      <div class="spec-block-title">${typeLabel}</div>`;
+    if(o.wire) {
+      specHTML += `<div class="spec-grid">
+        <div class="spec-item"><div class="spec-val">${o.wire.dia}</div><div class="spec-key">线径</div></div>
+        <div class="spec-item"><div class="spec-val">${o.wire.outer}</div><div class="spec-key">外径</div></div>
+        <div class="spec-item"><div class="spec-val">${o.wire.len}</div><div class="spec-key">长度</div></div>
+      </div>
+      ${wireVisual(o.wire)}`;
+    }
+    if(o.seal) {
+      if(o.wire) specHTML += '<div style="margin-top:8px;border-top:1px solid #eee;padding-top:8px"><div class="spec-block-title" style="margin-bottom:4px">防水栓</div>';
+      specHTML += sealVisual(o.seal);
+      if(o.wire) specHTML += '</div>';
+    }
+    specHTML += '</div>';
+  }
+
+  let progressHTML = '';
+  if(o.status==='progress') {
+    progressHTML = `<div class="progress-row">
+      <div class="progress-track"><div class="progress-fill" style="width:${o.progress}%"></div></div>
+      <div class="progress-pct">${o.progress}%</div>
+    </div>`;
+  }
+
+  // 操作按钮
+  let actionBtns = '';
+  const nx = STATUS_NEXT[o.status];
+  const pv = STATUS_PREV[o.status];
+  if(nx) actionBtns += `<button class="btn btn-next" onclick="askAdvance('${o.id}','${nx.nextStatus}','${nx.action}',event)">${nx.action}</button>`;
+  if(pv) actionBtns += `<button class="btn btn-back" onclick="askRollback('${o.id}','${pv.prevStatus}','${pv.action}',event)">↩ ${pv.action}</button>`;
+  actionBtns += `<button class="btn btn-view" onclick="openDetail('${o.id}',event)">详情</button>`;
+  if(o.status!=='shipped') actionBtns += `<button class="btn btn-urgent" onclick="markUrgent('${o.id}',event)">${o.urgent?'<span class="urgent-tag" style="font-size:9px;padding:0 5px;margin:0">急</span> 取消':'标记急单'}</button>`;
+
+  return `<div class="order-card s-${o.status}${o.urgent?' urgent-card':''}" id="card-${o.id}">
+    <div class="card-stripe"></div>
+    <div class="card-body">
+      <div class="card-row1">
+        <div>
+          <div class="order-id"><span style="color:#aaa;font-weight:400;font-size:12px">#</span>${o.id}${o.urgent?'<span class="urgent-tag">急单</span>':''}${o.type==='both'?' <span style="font-size:10px;background:#e8f0fb;color:#1a6fd4;padding:1px 5px;border-radius:4px">组合</span>':''}</div>
+        </div>
+        ${deadlineBadge(o.deadline,o.status)}
+      </div>
+      <div class="customer-row">
+        <div class="cust-avatar">${initials}</div>
+        <div>
+          <div class="cust-name">${nameShort}</div>
+        </div>
+      </div>
+      ${specHTML}
+      ${progressHTML}
+    </div>
+    <div class="card-footer">
+      <div class="qty-info">数量：<span>${o.qty}${o.unit}</span> · <span class="dept-editable" onclick="openDeptEdit('${o.id}',event)" title="点击修改部门">${o.dept||'未分配'}</span></div>
+      <div class="action-btns">${actionBtns}</div>
+    </div>
+  </div>`;
+}
+
+function renderList() {
+  let orders = ORDERS.filter(o=>o.status===currentTab);
+
+  // 部门筛选
+  if(currentDeptFilters.size > 0) {
+    orders = orders.filter(o=>{
+      if(!o.dept || o.dept==='—') return false;
+      const depts = o.dept.split('、');
+      return depts.some(d=>currentDeptFilters.has(d));
+    });
+  }
+
+  const container = document.getElementById('order-list');
+
+  if(orders.length===0) {
+    const hasFilter = currentDeptFilters.size > 0;
+    const msg = hasFilter
+      ? `${STATUS_LABELS[currentTab]}无匹配部门订单，请先分配部门或清除筛选`
+      : `${STATUS_LABELS[currentTab]}暂无订单`;
+    container.innerHTML = `<div class="empty-state">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.5"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      <p>${msg}</p>
+    </div>`;
+    return;
+  }
+
+  // 排序：紧急 + 交期近的在前
+  orders.sort((a,b)=>{
+    if(a.urgent!==b.urgent) return a.urgent?-1:1;
+    const da = a.deadline ? new Date(a.deadline) : new Date('2099-12-31');
+    const db = b.deadline ? new Date(b.deadline) : new Date('2099-12-31');
+    return da - db;
+  });
+
+  container.innerHTML = orders.map(renderCard).join('');
+  updateCounts();
+}
+
+function updateCounts() {
+  STATUSES.forEach(s=>{
+    const cnt = ORDERS.filter(o=>o.status===s).length;
+    const urgentCnt = ORDERS.filter(o=>o.status===s&&o.urgent).length;
+    const el = document.getElementById('cnt-'+s);
+    el.textContent = cnt;
+    el.className = 'tab-count'+(urgentCnt>0?' urgent':'');
+  });
+  const total = ORDERS.length;
+  document.getElementById('top-subtitle').textContent = `2026年6月1日 · 共 ${total} 个订单`;
+  renderDeptFilter();
+}
+
+// ===== 部门筛选 =====
+function renderDeptFilter() {
+  const container = document.getElementById('dept-filter-list');
+  container.innerHTML = DEPT_LIST.map(d=>{
+    const active = currentDeptFilters.has(d);
+    return `<div class="dept-filter-cb${active?' active':''}" onclick="toggleDeptFilter('${d.replace(/'/g,"\\'")}')">
+      <span class="dept-filter-icon">${active?'☑':'☐'}</span>
+      <span>${d}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('dept-filter-clear').style.display = currentDeptFilters.size > 0 ? '' : 'none';
+}
+
+function toggleDeptFilter(dept) {
+  if(currentDeptFilters.has(dept)) {
+    currentDeptFilters.delete(dept);
+  } else {
+    currentDeptFilters.add(dept);
+  }
+  renderDeptFilter();
+  renderList();
+}
+
+function clearDeptFilter() {
+  currentDeptFilters.clear();
+  renderDeptFilter();
+  renderList();
+}
+
+// ===== Tab 切换 =====
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+tab).classList.add('active');
+  renderList();
+}
+
+// ===== 状态流转 =====
+function askAdvance(id, nextStatus, action, e) {
+  e && e.stopPropagation();
+  const o = ORDERS.find(x=>x.id===id);
+  const label = STATUS_LABELS[nextStatus];
+  document.getElementById('confirm-title').textContent = action;
+  document.getElementById('confirm-msg').textContent = `确认将「${o.id}」推进到「${label}」？`;
+  document.getElementById('confirm-ok').className = 'confirm';
+  document.getElementById('confirm-ok').textContent = '确认';
+  confirmCallback = ()=>{
+    o.status = nextStatus;
+    if(nextStatus==='progress') o.progress = 10;
+    if(nextStatus==='done'||nextStatus==='shipped') o.progress = 100;
+    syncOrder(o);
+    saveOrders();
+    renderList();
+    toast(`已更新为「${label}」`);
+  };
+  document.getElementById('confirm-modal').classList.add('show');
+}
+
+function askRollback(id, prevStatus, action, e) {
+  e && e.stopPropagation();
+  const o = ORDERS.find(x=>x.id===id);
+  document.getElementById('confirm-title').textContent = action;
+  document.getElementById('confirm-msg').textContent = `确认将「${o.id}」退回到「${STATUS_LABELS[prevStatus]}」？`;
+  document.getElementById('confirm-ok').className = 'confirm danger';
+  document.getElementById('confirm-ok').textContent = '退回';
+  confirmCallback = ()=>{
+    o.status = prevStatus;
+    if(prevStatus==='progress') o.progress = 50;
+    if(prevStatus==='pending') o.progress = 0;
+    syncOrder(o);
+    saveOrders();
+    renderList();
+    toast(`已退回至「${STATUS_LABELS[prevStatus]}」`);
+  };
+  document.getElementById('confirm-modal').classList.add('show');
+}
+
+function markUrgent(id, e) {
+  e && e.stopPropagation();
+  const o = ORDERS.find(x=>x.id===id);
+  o.urgent = !o.urgent;
+  syncOrder(o);
+  saveOrders();
+  renderList();
+  toast(o.urgent ? '已标记为急单' : '已取消急单标记');
+}
+
+function doConfirm() {
+  if(confirmCallback) confirmCallback();
+  confirmCallback = null;
+  closeConfirm();
+}
+function closeConfirm() {
+  document.getElementById('confirm-modal').classList.remove('show');
+}
+
+// ===== 详情页 =====
+function openDetail(id, e) {
+  e && e.stopPropagation();
+  const o = ORDERS.find(x=>x.id===id);
+  currentDetailId = id;
+  document.getElementById('detail-id').textContent = o.id;
+  const sl = STATUS_LABELS[o.status];
+  const stag = document.getElementById('detail-status-tag');
+  stag.innerHTML = sl + (o.urgent ? ' <span style="background:#d32f2f;color:#fff;font-size:10px;padding:1px 6px;border-radius:100px;margin-left:4px">急单</span>' : '');
+  const colorMap = {pending:'#fff3e0;color:#e65100',progress:'#e8f0fb;color:#1a6fd4',done:'#e8f5e9;color:#2e7d32',shipped:'#f3e5f5;color:#8e24aa'};
+  stag.style.cssText = `font-size:12px;padding:3px 10px;border-radius:100px;background:${colorMap[o.status]};font-weight:500`;
+
+  // 步骤条
+  const steps = [{key:'pending',label:'待生产'},{key:'progress',label:'生产中'},{key:'done',label:'已完成'},{key:'shipped',label:'待发货'}];
+  const currentIdx = STATUSES.indexOf(o.status);
+  let stepHTML = '';
+  steps.forEach((s,i)=>{
+    const isDone = i < currentIdx;
+    const isCurrent = i === currentIdx;
+    const cls = isDone?'done':isCurrent?'current':'todo';
+    const labelCls = (isDone||isCurrent)?'done':'';
+    stepHTML += `<div class="step-node">
+      <div class="step-circle ${cls}">${isDone?'✓':i+1}</div>
+      <div class="step-label ${labelCls}">${s.label}</div>
+    </div>`;
+    if(i<steps.length-1) stepHTML += `<div class="step-connector ${isDone||isCurrent?'done':''}"></div>`;
+  });
+  document.getElementById('step-track').innerHTML = stepHTML;
+
+  // 基本信息
+  document.getElementById('d-cust').textContent = o.customer;
+  const dLeft = o.deadline ? getDaysLeft(o.deadline) : null;
+  let dlText = o.deadline || '待定';
+  if(dLeft !== null) {
+    if(dLeft<0) dlText += ` （逾期${-dLeft}天）`;
+    else if(dLeft===0) dlText += ' （今天到期）';
+    else dlText += ` （还有${dLeft}天）`;
+  }
+  document.getElementById('d-deadline').textContent = dlText;
+  document.getElementById('d-dept').textContent = o.dept;
+  document.getElementById('d-qty').textContent = `${o.qty} ${o.unit}`;
+
+  // 线材规格
+  const wc = document.getElementById('d-wire-card');
+  if(o.wire) {
+    wc.style.display='block';
+    document.getElementById('d-wire-dia').textContent = o.wire.dia;
+    document.getElementById('d-wire-outer').textContent = o.wire.outer;
+    document.getElementById('d-wire-len').textContent = o.wire.len;
+    document.getElementById('d-wire-std').textContent = o.wire.std;
+  } else { wc.style.display='none'; }
+
+  // 防水栓
+  const sc = document.getElementById('d-seal-card');
+  if(o.seal) {
+    sc.style.display='block';
+    document.getElementById('d-seal-note').textContent = o.seal;
+  } else { sc.style.display='none'; }
+
+  document.getElementById('d-remark').textContent = o.remark || '暂无备注';
+
+  // 操作按钮
+  const ar = document.getElementById('d-action-area');
+  ar.innerHTML = '';
+  const nx = STATUS_NEXT[o.status];
+  const pv = STATUS_PREV[o.status];
+  if(nx) {
+    const b = document.createElement('button');
+    b.className='submit-btn'; b.style.margin='0 0 8px 0'; b.style.width='100%';
+    b.textContent=nx.action;
+    b.onclick=()=>{ closeDetail(); askAdvance(id,nx.nextStatus,nx.action,null); };
+    ar.appendChild(b);
+  }
+  if(pv) {
+    const b = document.createElement('button');
+    b.className='cancel-btn'; b.style.margin='0'; b.style.width='100%';
+    b.textContent='↩ '+pv.action;
+    b.onclick=()=>{ closeDetail(); askRollback(id,pv.prevStatus,pv.action,null); };
+    ar.appendChild(b);
+  }
+
+  document.getElementById('detail-page').classList.add('show');
+}
+
+function closeDetail() {
+  document.getElementById('detail-page').classList.remove('show');
+}
+
+// ===== 新建订单 =====
+function openNewModal() { document.getElementById('new-modal').classList.add('show'); renderDeptCheckboxes(); renderProdCheckboxes(); }
+function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+function closeIfMask(e, id) { if(e.target===document.getElementById(id)) closeModal(id); }
+
+function toggleSpecForm() {
+  const t = document.querySelector('input[name="n-type-radio"]:checked');
+  if(!t) return;
+  const v = t.value;
+  document.getElementById('wire-form').style.display = (v==='wire'||v==='both') ? 'block' : 'none';
+  document.getElementById('seal-form').style.display = (v==='seal'||v==='both') ? 'block' : 'none';
+}
+
+function submitOrder() {
+  const cust = document.getElementById('n-cust').value.trim();
+  const prodName = getSelectedProducts().join('、') || document.getElementById('n-prod-new').value.trim();
+  const typeRadio = document.querySelector('input[name="n-type-radio"]:checked');
+  const type = typeRadio ? typeRadio.value : 'seal';
+  const qty = parseInt(document.getElementById('n-qty').value);
+  const deadline = document.getElementById('n-deadline').value;
+  if(!cust||!qty) { toast('请填写客户名称和数量'); return; }
+
+  const num = String(8001 + ORDERS.length).padStart(4,'0');
+  const newOrder = {
+    id:`MYX-${num}`, customer:cust,
+    type, qty, unit:'台', status:'pending', deadline,
+    created:'2026-06-01', dept: getSelectedDepts().join('、') || '—',
+    progress:0, urgent:false,
+    wire: (type==='wire'||type==='both') ? {
+      dia:document.getElementById('n-wd').value,
+      outer:document.getElementById('n-wo').value,
+      len:document.getElementById('n-wl').value||'—',
+      std:document.getElementById('n-ws').value
+    } : null,
+    seal: (type==='seal'||type==='both') ? (prodName||'—') : null,
+    remark:document.getElementById('n-remark').value||'暂无备注'
+  };
+  ORDERS.unshift(newOrder);
+  syncOrder(newOrder);
+  saveOrders();
+  closeModal('new-modal');
+  currentTab='pending';
+  switchTab('pending');
+  toast(`订单 ${newOrder.id} 已创建`);
+}
+
+// ===== Toast =====
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(()=>t.classList.remove('show'), 2200);
+}
+
+// ===== 部门管理 =====
+let DEPT_LIST = loadDeptList();
+
+function renderDeptCheckboxes() {
+  const container = document.getElementById('dept-checkboxes');
+  container.innerHTML = DEPT_LIST.map((d,i)=>`
+    <label style="display:flex;align-items:center;gap:4px;background:#f5f5f5;padding:5px 10px;border-radius:6px;font-size:12px;cursor:pointer">
+      <input type="checkbox" value="${d}" class="dept-cb">
+      <span>${d}</span>
+      <span onclick="removeDept(${i},event)" style="color:#aaa;cursor:pointer;margin-left:2px;font-size:14px;line-height:1">&times;</span>
+    </label>
+  `).join('');
+}
+
+function addDept() {
+  const input = document.getElementById('n-dept-new');
+  const name = input.value.trim();
+  if(!name) { toast('请输入部门名称'); return; }
+  if(DEPT_LIST.includes(name)) { toast('该部门已存在'); return; }
+  DEPT_LIST.push(name);
+  syncSettings();
+  saveDeptList();
+  input.value = '';
+  renderDeptCheckboxes();
+  toast(`已添加「${name}」`);
+}
+
+function removeDept(idx, e) {
+  e.stopPropagation();
+  DEPT_LIST.splice(idx, 1);
+  syncSettings();
+  saveDeptList();
+  renderDeptCheckboxes();
+}
+
+function getSelectedDepts() {
+  return [...document.querySelectorAll('.dept-cb:checked')].map(cb=>cb.value);
+}
+
+// ===== 订单管理 =====
+const STATUS_COLORS = {pending:'#fff3e0;color:#e65100',progress:'#e8f0fb;color:#1a6fd4',done:'#e8f5e9;color:#2e7d32',shipped:'#f3e5f5;color:#8e24aa'};
+
+function openManagement() {
+  selectedOrders.clear();
+  document.getElementById('mgmt-page').classList.add('show');
+  updateSyncIndicator('ok');
+  renderManagement();
+}
+
+function closeManagement() {
+  document.getElementById('mgmt-page').classList.remove('show');
+}
+
+function renderManagement() {
+  document.getElementById('mgmt-total').textContent = `共 ${ORDERS.length} 条`;
+  const body = document.getElementById('mgmt-body');
+  if(ORDERS.length===0) {
+    body.innerHTML = '<div class="mgmt-empty">暂无订单</div>';
+    return;
+  }
+  body.innerHTML = ORDERS.map(o=>{
+    const checked = selectedOrders.has(o.id) ? 'checked' : '';
+    return `<div class="mgmt-row" data-id="${o.id}">
+      <div class="mgmt-chk"><input type="checkbox" ${checked} onchange="toggleSelectOrder('${o.id}',this.checked)"></div>
+      <div class="mgmt-id">${o.id}</div>
+      <div class="mgmt-cust">${o.customer.length>10?o.customer.slice(0,10)+'…':o.customer}</div>
+      <div class="mgmt-type">${(o.seal||'').length>14?(o.seal||'').slice(0,14)+'…':(o.seal||'—')}</div>
+      <div><span class="mgmt-status" style="padding:2px 8px;border-radius:100px;background:${STATUS_COLORS[o.status]}">${STATUS_LABELS[o.status]}</span></div>
+      <div class="mgmt-deadline">${o.deadline||'待定'}</div>
+      <div class="mgmt-cust">${o.dept||'未分配'}</div>
+      <div style="display:flex;gap:4px"><button class="mgmt-edit" onclick="openDeptEdit('${o.id}',event)">编辑</button><button class="mgmt-del" onclick="deleteOrder('${o.id}',event)">删除</button></div>
+    </div>`;
+  }).join('');
+  updateBatchBar();
+}
+
+function deleteOrder(id, e) {
+  e.stopPropagation();
+  const o = ORDERS.find(x=>x.id===id);
+  document.getElementById('confirm-title').textContent = '删除订单';
+  document.getElementById('confirm-msg').textContent = `确认删除「${o.id}」${o.customer}？\n此操作不可恢复。`;
+  document.getElementById('confirm-ok').className = 'confirm danger';
+  document.getElementById('confirm-ok').textContent = '删除';
+  confirmCallback = ()=>{
+    ORDERS = ORDERS.filter(x=>x.id!==id);
+    syncDelete(id);
+    saveOrders();
+    renderManagement();
+    renderList();
+    updateCounts();
+    toast(`已删除「${o.id}」`);
+  };
+  document.getElementById('confirm-modal').classList.add('show');
+}
+
+// ===== 批量选择 =====
+function toggleSelectOrder(id, checked) {
+  if(checked) selectedOrders.add(id);
+  else selectedOrders.delete(id);
+  updateBatchBar();
+}
+
+function toggleSelectAll() {
+  const all = new Set(ORDERS.map(o=>o.id));
+  if(selectedOrders.size === all.size) {
+    selectedOrders.clear();
+  } else {
+    selectedOrders = all;
+  }
+  // 更新所有行复选框
+  document.querySelectorAll('#mgmt-body .mgmt-row').forEach(row=>{
+    const id = row.dataset.id;
+    row.querySelector('input[type=checkbox]').checked = selectedOrders.has(id);
+  });
+  updateBatchBar();
+}
+
+function updateBatchBar() {
+  const count = selectedOrders.size;
+  document.getElementById('sel-count').style.display = count>0 ? '' : 'none';
+  document.getElementById('sel-count').textContent = `已选 ${count} 条`;
+  document.getElementById('batch-assign-btn').disabled = count===0;
+  document.getElementById('chk-all').checked = count===ORDERS.length && ORDERS.length>0;
+}
+
+function batchAssignDept() {
+  if(selectedOrders.size === 0) return;
+  batchMode = true;
+  deptEditOrderId = null;
+  document.getElementById('dept-edit-id').textContent = `批量分配 · 已选 ${selectedOrders.size} 条订单`;
+  const list = document.getElementById('dept-edit-list');
+  list.innerHTML = DEPT_LIST.map(d=>
+    `<div class="dept-edit-item" onclick="this.classList.toggle('checked')">
+      <span class="dept-edit-check">☐</span>
+      <span>${d}</span>
+    </div>`
+  ).join('');
+  document.getElementById('dept-edit-modal').classList.add('show');
+}
+
+// ===== 编辑订单部门 =====
+function openDeptEdit(id, e) {
+  if(e) e.stopPropagation();
+  batchMode = false;
+  const o = ORDERS.find(x=>x.id===id);
+  if(!o) return;
+  deptEditOrderId = id;
+  document.getElementById('dept-edit-id').textContent = `订单：${o.id} · ${o.customer}`;
+
+  const currentDepts = o.dept && o.dept!=='—' ? o.dept.split('、') : [];
+  const list = document.getElementById('dept-edit-list');
+  list.innerHTML = DEPT_LIST.map(d=>{
+    const checked = currentDepts.includes(d);
+    return `<div class="dept-edit-item${checked?' checked':''}" onclick="this.classList.toggle('checked')">
+      <span class="dept-edit-check">${checked?'☑':'☐'}</span>
+      <span>${d}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('dept-edit-modal').classList.add('show');
+}
+
+function saveDeptEdit() {
+  const items = document.querySelectorAll('#dept-edit-list .dept-edit-item.checked span:last-child');
+  const selected = [...items].map(s=>s.textContent);
+  const deptStr = selected.length>0 ? selected.join('、') : '—';
+
+  if(batchMode) {
+    selectedOrders.forEach(id=>{
+      const o = ORDERS.find(x=>x.id===id);
+      if(o) { o.dept = deptStr; syncOrder(o); }
+    });
+    saveOrders();
+    toast(`已为 ${selectedOrders.size} 条订单分配部门`);
+    selectedOrders.clear();
+  } else {
+    const o = ORDERS.find(x=>x.id===deptEditOrderId);
+    if(o) { o.dept = deptStr; syncOrder(o); }
+    saveOrders();
+    toast(`部门已更新`);
+  }
+
+  closeModal('dept-edit-modal');
+  batchMode = false;
+  deptEditOrderId = null;
+  renderList();
+  if(document.getElementById('mgmt-page').classList.contains('show')) renderManagement();
+  updateCounts();
+}
+
+// ===== 产品管理 =====
+let PRODUCT_LIST = loadProdList();
+
+function renderProdCheckboxes() {
+  const container = document.getElementById('prod-checkboxes');
+  container.innerHTML = PRODUCT_LIST.map((p,i)=>`
+    <label style="display:flex;align-items:center;gap:4px;background:#f0f5ff;padding:5px 10px;border-radius:6px;font-size:12px;cursor:pointer">
+      <input type="checkbox" value="${p}" class="prod-cb">
+      <span>${p}</span>
+      <span onclick="removeProduct(${i},event)" style="color:#aaa;cursor:pointer;margin-left:2px;font-size:14px;line-height:1">&times;</span>
+    </label>
+  `).join('');
+}
+
+function addProduct() {
+  const input = document.getElementById('n-prod-new');
+  const name = input.value.trim();
+  if(!name) { toast('请输入产品名称'); return; }
+  if(PRODUCT_LIST.includes(name)) { toast('该产品已存在'); return; }
+  PRODUCT_LIST.push(name);
+  syncSettings();
+  saveProdList();
+  input.value = '';
+  renderProdCheckboxes();
+  toast(`已添加「${name}」`);
+}
+
+function removeProduct(idx, e) {
+  e.stopPropagation();
+  PRODUCT_LIST.splice(idx, 1);
+  syncSettings();
+  saveProdList();
+  renderProdCheckboxes();
+}
+
+function getSelectedProducts() {
+  return [...document.querySelectorAll('.prod-cb:checked')].map(cb=>cb.value);
+}
+
+// ===== 数据导出/导入（备份用途） =====
+let pendingImportData = null;
+let _snapshot_orders = null;
+let _snapshot_depts = null;
+let _snapshot_prods = null;
+
+function exportAllData() {
+  const now = new Date();
+  const ts = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  const data = {
+    version: 2,
+    exportedAt: ts,
+    exportedBy: '生产排单系统',
+    orders: ORDERS,
+    depts: DEPT_LIST,
+    prods: PRODUCT_LIST
+  };
+  const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `production-data-${ts.replace(/[: ]/g,'-')}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  toast('数据已备份导出');
+}
+
+function importAllData(e) {
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = async function(ev) {
+    try {
+      const imported = JSON.parse(ev.target.result);
+      if(!imported.orders || !Array.isArray(imported.orders)) {
+        toast('文件格式不正确'); return;
+      }
+      _snapshot_orders = JSON.parse(JSON.stringify(ORDERS));
+      _snapshot_depts = [...DEPT_LIST];
+      _snapshot_prods = [...PRODUCT_LIST];
+
+      let added = 0, updated = 0, skipped = 0;
+      imported.orders.forEach(io=>{
+        const exist = ORDERS.find(o=>o.id===io.id);
+        if(!exist) { ORDERS.push(io); added++; }
+        else {
+          const curIdx = STATUSES.indexOf(exist.status);
+          const impIdx = STATUSES.indexOf(io.status);
+          if(impIdx > curIdx || (impIdx===curIdx && io.deadline && (!exist.deadline || new Date(io.deadline)>new Date(exist.deadline)))) {
+            Object.assign(exist, io); updated++;
+          } else { skipped++; }
+        }
+      });
+      if(imported.depts) imported.depts.forEach(d=>{ if(!DEPT_LIST.includes(d)) DEPT_LIST.push(d); });
+      if(imported.prods) imported.prods.forEach(p=>{ if(!PRODUCT_LIST.includes(p)) PRODUCT_LIST.push(p); });
+
+      pendingImportData = true;
+      const ts = imported.exportedAt || '未知';
+      document.getElementById('import-title').textContent = '导入预览';
+      document.getElementById('import-stats').innerHTML = `
+        <div>数据来源：${ts}</div>
+        <div style="margin-top:4px">
+          <span class="added">+ ${added} 条新增</span> &nbsp;
+          <span class="updated">↻ ${updated} 条更新</span> &nbsp;
+          <span class="skipped">− ${skipped} 条跳过</span>
+        </div>
+        <div style="font-size:11px;color:#999;margin-top:4px">总计 ${ORDERS.length} 条订单</div>`;
+      document.getElementById('import-result-modal').classList.add('show');
+    } catch(err) { toast('导入失败：文件格式错误'); }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+}
+
+function cancelImport() {
+  if(_snapshot_orders !== null) {
+    ORDERS = _snapshot_orders;
+    DEPT_LIST = _snapshot_depts;
+    PRODUCT_LIST = _snapshot_prods;
+    _snapshot_orders = null; _snapshot_depts = null; _snapshot_prods = null;
+  }
+  pendingImportData = false;
+  closeModal('import-result-modal');
+}
+
+function applyImport() {
+  _snapshot_orders = null; _snapshot_depts = null; _snapshot_prods = null;
+  pendingImportData = false;
+
+  // 把导入的数据同步到服务器
+  Promise.all(ORDERS.map(o=>syncOrder(o))).then(()=>{
+    syncSettings();
+    renderList();
+    renderManagement();
+    renderDeptCheckboxes();
+    renderProdCheckboxes();
+    updateCounts();
+    toast('数据已恢复并同步到服务器');
+  });
+}
+
+// ===== Excel 导入 =====
+let _excel_parsed = null;       // 解析出的订单数组
+let _excel_snapshot = null;     // 导入前的快照（用于取消回滚）
+let _excel_summary = null;      // { added, updated, skipped }
+
+// 根据型号和产品名自动推断部门
+function getDeptByModel(model, product) {
+  const full = `${model || ''} ${product || ''}`;
+  const depts = ['导轨部门'];
+  if (/MYX-400[BZ]|400[BZ]/.test(full)) depts.push('400部门');
+  if (/MYX-968|大配套/.test(full)) depts.push('968部门');
+  if (/MYX-861|剥打|穿剥|KS-SS03/.test(full)) depts.push('剥打穿部门');
+  if (/MYX-661|盲堵|盲栓/.test(full)) depts.push('盲栓部门');
+  if (/MYX-3050/.test(full)) depts.push('3050部门');
+  if (/MYX-800[12]/.test(full)) { depts.push('剥打穿部门'); depts.push('968部门'); }
+  return [...new Set(depts)].sort().join('、');
+}
+
+function handleExcelImport(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async function(ev) {
+    try {
+      const wb = XLSX.read(ev.target.result, { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+      if (rows.length < 2) { toast('Excel 文件为空'); return; }
+
+      // 找到表头行（包含"客户"或"型号"的行）
+      let headerIdx = -1;
+      for (let i = 0; i < Math.min(10, rows.length); i++) {
+        const rowStr = rows[i].join(' ');
+        if (rowStr.includes('客户') || rowStr.includes('型号')) { headerIdx = i; break; }
+      }
+      if (headerIdx === -1) { toast('未找到表头行，请确认 Excel 格式'); return; }
+
+      const header = rows[headerIdx].map(h => String(h).trim());
+      // 自动映射列
+      const colMap = {};
+      header.forEach((h, i) => {
+        if (h.includes('客户')) colMap.customer = i;
+        if (h.includes('型号')) colMap.model = i;
+        if (h.includes('产品') || h.includes('名称')) colMap.product = i;
+        if (h.includes('数量')) colMap.qty = i;
+        if (h.includes('单位')) colMap.unit = i;
+        if (h.includes('日期') || h.includes('出货')) colMap.deadline = i;
+        if (h.includes('备注')) colMap.remark = i;
+      });
+
+      if (colMap.customer === undefined) { toast('缺少"客户"列'); return; }
+      if (colMap.model === undefined && colMap.product === undefined) { toast('缺少"型号"或"产品名称"列'); return; }
+
+      const orders = [];
+      for (let i = headerIdx + 1; i < rows.length; i++) {
+        const r = rows[i];
+        const customer = String(r[colMap.customer] || '').trim();
+        if (!customer) continue;
+        const model = String(r[colMap.model] || '').trim();
+        const product = String(r[colMap.product || colMap.model] || '').trim();
+        const deadline = colMap.deadline !== undefined ? parseDate(r[colMap.deadline]) : '';
+        orders.push({
+          customer,
+          model,
+          product: product !== model ? product : '',
+          seal: model ? `${model} ${product}`.trim() : product,
+          qty: parseInt(r[colMap.qty]) || 1,
+          unit: String(r[colMap.unit || ''] || '台').trim(),
+          deadline,
+          remark: String(r[colMap.remark || ''] || '').trim()
+        });
+      }
+
+      if (orders.length === 0) { toast('未解析到有效订单'); return; }
+      doExcelImport(orders);
+    } catch (err) {
+      console.error(err);
+      toast('Excel 解析失败：' + err.message);
+    }
+  };
+  reader.readAsArrayBuffer(file);
+  e.target.value = '';
+}
+
+function parseDate(val) {
+  if (!val) return '';
+  // 如果是数字（Excel日期序列号）
+  if (typeof val === 'number') {
+    const d = new Date((val - 25569) * 86400 * 1000);
+    return d.toISOString().slice(0, 10);
+  }
+  const s = String(val).trim();
+  // 尝试解析常见日期格式
+  const d = new Date(s);
+  if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+  return s.slice(0, 10).replace(/\//g, '-');
+}
+
+async function doExcelImport(parsedOrders) {
+  // 确保数据已加载
+  if (ORDERS.length === 0 && sb) await fetchAllData();
+
+  // 构建现有订单索引：customer + model
+  const existingMap = {};
+  ORDERS.forEach(o => {
+    const sealModel = (o.seal || '').split(' ')[0];
+    const key = `${o.customer}|||${sealModel}`;
+    existingMap[key] = o;
+  });
+
+  // 计算新增/更新/跳过
+  let added = 0, updated = 0, skipped = 0;
+  const toAdd = [];
+  const toUpdate = [];
+
+  parsedOrders.forEach(po => {
+    const key = `${po.customer}|||${po.model}`;
+    const exist = existingMap[key];
+    if (!exist) {
+      toAdd.push(po); added++;
+    } else if (po.deadline && po.deadline !== exist.deadline) {
+      toUpdate.push({ id: exist.id, deadline: po.deadline }); updated++;
+    } else {
+      skipped++;
+    }
+  });
+
+  // 保存快照用于取消
+  _excel_snapshot = ORDERS.map(o => ({ ...o }));
+
+  // 分配 ID：从现有最大 ID 后开始
+  let maxId = 0;
+  ORDERS.forEach(o => {
+    const n = parseInt(o.id.replace(/\D/g, ''));
+    if (n > maxId) maxId = n;
+  });
+
+  const newOrders = toAdd.map((po, i) => {
+    const newId = `MYX-${String(maxId + 1 + i)}`;
+    return {
+      id: newId,
+      customer: po.customer,
+      type: 'seal',
+      seal: po.seal,
+      qty: po.qty,
+      unit: po.unit,
+      dept: getDeptByModel(po.model, po.product),
+      deadline: po.deadline,
+      status: 'pending',
+      progress: 0,
+      urgent: false,
+      wire: null,
+      remark: po.remark,
+      created: '2026-06-01'
+    };
+  });
+
+  _excel_parsed = { newOrders, toUpdate };
+  _excel_summary = { added, updated, skipped };
+
+  document.getElementById('import-title').textContent = 'Excel 导入预览';
+  document.getElementById('import-stats').innerHTML = `
+    <div>📊 解析 ${parsedOrders.length} 条订单</div>
+    <div style="margin-top:6px">
+      <span class="added">+ ${added} 条新增</span> &nbsp;
+      <span class="updated">↻ ${updated} 条更新交期</span> &nbsp;
+      <span class="skipped">− ${skipped} 条已存在</span>
+    </div>
+    ${added > 0 ? `<div style="font-size:11px;color:#999;margin-top:6px">新增 ID 范围：MYX-${maxId + 1} ~ MYX-${maxId + added}</div>` : ''}
+    ${added > 0 ? `<div style="font-size:11px;color:#666;margin-top:4px;max-height:120px;overflow-y:auto">${newOrders.map(o=>`<div>· ${o.id} ${o.customer} — ${o.seal}</div>`).join('')}</div>` : ''}`;
+  document.getElementById('import-result-modal').classList.add('show');
+}
+
+async function applyExcelImport() {
+  if (!_excel_parsed) return;
+
+  const { newOrders, toUpdate } = _excel_parsed;
+
+  // 将新订单加入本地数组
+  ORDERS.push(...newOrders);
+
+  // 同步新增到 Supabase
+  for (const o of newOrders) await syncOrder(o);
+
+  // 更新交期
+  for (const u of toUpdate) {
+    const o = ORDERS.find(x => x.id === u.id);
+    if (o) { o.deadline = u.deadline; await syncOrder(o); }
+  }
+
+  _excel_parsed = null;
+  _excel_snapshot = null;
+  _excel_summary = null;
+
+  closeModal('import-result-modal');
+  renderList();
+  renderManagement();
+  updateCounts();
+  switchTab('pending');
+  toast(`Excel 导入完成：${newOrders.length} 条新增，${toUpdate.length} 条更新`);
+}
+
+function cancelExcelImport() {
+  if (_excel_snapshot) {
+    ORDERS.length = 0;
+    ORDERS.push(..._excel_snapshot);
+    _excel_snapshot = null;
+  }
+  _excel_parsed = null;
+  _excel_summary = null;
+  closeModal('import-result-modal');
+}
+
+// 调度按钮：JSON导入 / Excel导入
+function applyImportBtn() {
+  if (_excel_parsed) applyExcelImport();
+  else applyImport();
+}
+function cancelImportBtn() {
+  if (_excel_parsed) cancelExcelImport();
+  else cancelImport();
+}
+
+// ===== 初始化 =====
+(async function init() {
+  initSupabase();
+  await fetchAllData();
+  updateCounts();
+  renderList();
+  renderDeptCheckboxes();
+  renderProdCheckboxes();
+  startRealtime();
+})();
+</script>
+</body>
+</html>
